@@ -214,7 +214,7 @@ module Fingers::Commands
         modifier: state.modifier,
         match: state.result,
         original_pane: active_pane,
-        offset: match ? match.not_nil!.offset : nil,
+        offset: match ? physical_offset(match.not_nil!.offset) : nil,
         mode: mode,
         main_action: @main_action,
         ctrl_action: @ctrl_action,
@@ -222,11 +222,68 @@ module Fingers::Commands
         shift_action: @shift_action,
       ).run
 
-      tmux.display_message("Copied: #{state.result}", 1000) if should_notify?
+      tmux.display_message("Copied: #{state.result}", 1000) if should_notify? && !jumped?
     rescue e
       Log.error { "Error processing result: #{e.message}" }
 
       tmux.display_message("#[bg=red,fg=white,bold][tmux-fingers]#[bg=red,fg=black,nobold] #{e.message}".ljust(target_pane.pane_width * 2, ' '), 3000)
+    end
+
+    # Whether the action picked for the result is a jump (state.modifier is "main", "shift", "alt" or "ctrl")
+    private def jumped? : Bool
+      mode == "jump" || action_for(state.modifier) == ":jump:"
+    end
+
+    private def action_for(modifier : String) : String | Nil
+      case modifier
+      when "main"  then @main_action || Fingers.config.main_action
+      when "shift" then @shift_action || Fingers.config.shift_action
+      when "alt"   then @alt_action || Fingers.config.alt_action
+      when "ctrl"  then @ctrl_action || Fingers.config.ctrl_action
+      end
+    end
+
+    # A `:jump:` action in default mode needs a target per match: identical texts sharing a hint (fine to
+    # copy) would land on only one of them
+    private def jump_action? : Bool
+      %w[main shift alt ctrl].any? { |modifier| action_for(modifier) == ":jump:" }
+    end
+
+    # Default mode captures with wrapped lines joined (-J), so a match's offset is {joined line, char}.
+    # A jump moves through the pane's physical rows: capture them too (-N keeps a wrapped row's trailing
+    # spaces, so the rows of a wrapped line add up to it, char for char) and find the row and the char
+    # within it. Jump mode captures physical rows already
+    private def physical_offset(offset : Tuple(Int32, Int32)) : Tuple(Int32, Int32)
+      return offset if mode == "jump"
+
+      line, column = offset
+      rows = tmux.capture_pane(target_pane, join: false, trailing: true).split("\n")
+
+      row = 0
+      pane_contents.each_with_index do |joined, index|
+        break if index == line
+        row += rows_spanned(joined, rows, row)
+      end
+
+      (rows_spanned(pane_contents[line], rows, row) - 1).times do
+        break if column < rows[row].size
+        column -= rows[row].size
+        row += 1
+      end
+
+      {row, column}
+    end
+
+    # Physical rows (from `start`) a joined line takes up: until their chars add up to it, at least one
+    private def rows_spanned(joined : String, rows : Array(String), start : Int32) : Int32
+      count = 0
+      chars = 0
+      while row = rows[start + count]?
+        chars += row.size
+        count += 1
+        break if chars >= joined.size
+      end
+      {count, 1}.max
     end
 
     private def select_active_pane
@@ -284,7 +341,7 @@ module Fingers::Commands
         width: target_pane.pane_width.to_i,
         state: state,
         output: pane_printer,
-        reuse_hints: mode != "jump",
+        reuse_hints: mode != "jump" && !jump_action?,
       )
     end
 

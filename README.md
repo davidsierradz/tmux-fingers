@@ -171,6 +171,7 @@ You can also use the following special values:
 * `:paste:` Copy the the match and paste it automatically.
 * `:copy:` Uses built-in system clipboard integration to copy the match.
 * `:open:` Uses built-in open file integration to open the file ( opens URLs in default browser, files in OS file navigator, etc ).
+* `:jump:` Like jump mode: enters copy mode with the cursor on the match. Copies nothing. Matches with the same text get a hint each.
 
 ## @fingers-ctrl-action
 

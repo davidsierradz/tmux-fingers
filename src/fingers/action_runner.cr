@@ -19,7 +19,8 @@ module Fingers
     end
 
     def run
-      tmux.set_buffer(match, Fingers.config.use_system_clipboard)
+      # A jump copies nothing, so it leaves the buffer and the clipboard alone
+      tmux.set_buffer(match, Fingers.config.use_system_clipboard) unless jumping?
 
       return if final_shell_command.nil? || final_shell_command.not_nil!.empty?
 
@@ -41,8 +42,12 @@ module Fingers
 
     private getter :match, :modifier, :hint, :original_pane, :offset, :mode, :main_action, :ctrl_action, :alt_action, :shift_action
 
+    def jumping?
+      mode == "jump" || action == ":jump:"
+    end
+
     def final_shell_command
-      return jump if mode == "jump"
+      return jump if jumping?
       return @final_shell_command if @final_shell_command
 
       @final_shell_command = action_command
@@ -83,7 +88,8 @@ module Fingers
 
       `tmux copy-mode -t #{pane_id}`
       `tmux send-keys -t #{pane_id} -X top-line`
-      `tmux send-keys -t #{pane_id} -N #{line} -X cursor-down`
+      # -N 0 fails ("repeat count too small")
+      `tmux send-keys -t #{pane_id} -N #{line} -X cursor-down` if line > 0
 
       # cursor-down restores a remembered column that top-line doesn't reset, so the cursor
       # isn't necessarily at column 0 here. Move relative to its actual position instead;

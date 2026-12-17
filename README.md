@@ -269,7 +269,16 @@ Show a message using `tmux display-message` notifying about the copied result.
 
 `default: all`
 
-A list of comma separated pattern names. Built-in patterns are the following:
+A list of comma separated pattern names, or `none` to only use your own
+[@fingers-pattern-N](#fingers-pattern-n) patterns.
+
+All patterns are combined into one regular expression, and at each position the
+first one that matches wins, not the longest. Your own patterns come first, in
+the order of their option names (as `tmux show-options` sorts them), then the
+built-in ones. With `none`, the names alone set the order, so a catch-all
+pattern can come last (e.g. `@fingers-pattern-50-word`).
+
+Built-in patterns are the following:
 
 | Name              | Description                                               | Example                                        |
 | ----------------- | --------------------------------------------------------- | ---------------------------------------------- |

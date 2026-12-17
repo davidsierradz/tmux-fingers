@@ -51,7 +51,9 @@ class Fingers::Commands::LoadConfig < Cling::Command
   def add_builtin_patterns
     pattern_names = [] of String
 
-    if config.enabled_builtin_patterns == "all"
+    if config.enabled_builtin_patterns == "none"
+      return
+    elsif config.enabled_builtin_patterns == "all"
       pattern_names = ::Fingers::BUILTIN_PATTERNS.keys
     else
       pattern_names = config.enabled_builtin_patterns.split(",")

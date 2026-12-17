@@ -86,7 +86,6 @@ class Fingers::Commands::LoadConfig < Cling::Command
 
     fingers_mode_bind("Space", "fzf")
     fingers_mode_bind("C-c", "exit")
-    fingers_mode_bind("q", "exit")
     fingers_mode_bind("Escape", "exit")
 
     fingers_mode_bind("?", "toggle-help")

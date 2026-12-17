@@ -30,7 +30,7 @@ While in **[fingers]** mode, you can use the following shortcuts:
 * <kbd>SHIFT</kbd> + <kbd>a</kbd>-<kbd>z</kbd>: copies selected match to the clipboard and triggers [@fingers-shift-action](#fingers-shift-action). By default it triggers `:paste:` action, which automatically pastes selected matches.
 * <kbd>ALT</kbd> + <kbd>a</kbd>-<kbd>z</kbd>: copies selected match to the clipboard and triggers [@fingers-alt-action](#fingers-alt-action). There is no default, configurable by the user.
 * <kbd>TAB</kbd>: toggle multi mode. First press enters multi mode, which allows to select multiple matches. Second press will exit with the selected matches copied to the clipboard.
-* <kbd>q</kbd>, <kbd>ESC</kbd> or <kbd>CTRL</kbd> + <kbd>c</kbd>: exit **[fingers]** mode
+* <kbd>ESC</kbd> or <kbd>CTRL</kbd> + <kbd>c</kbd>: exit **[fingers]** mode
 
 # Requirements
 
@@ -241,6 +241,7 @@ Hints are generated taking optimal finger movement into account. You can choose 
   * `qwerty-left-hand`: only use letters easily reachable with left hand
   * `qwerty-right-hand`: only use letters easily reachable with right hand
   * `qwerty-homerow`: only use letters in the homerow
+  * `qwerty-leap`: the label order of [leap.nvim](https://codeberg.org/andyg/leap.nvim)'s `labels` (`fjdksla...`)
   * `qwertz`
   * `qwertz-left-hand`
   * `qwertz-right-hand`

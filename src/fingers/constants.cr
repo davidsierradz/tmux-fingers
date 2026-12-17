@@ -1,11 +1,13 @@
 module Fingers
-  DISALLOWED_CHARS = /[cimqn]/
+  # Ctrl + c, i and m are C-c (exit), Tab (multi mode) and Enter, so these can't be hints
+  DISALLOWED_CHARS = /[cim]/
 
   ALPHABET_MAP = {
     "qwerty":             "asdfqwerzxcvjklmiuopghtybn",
     "qwerty-homerow":     "asdfjklgh",
     "qwerty-left-hand":   "asdfqwerzcxv",
     "qwerty-right-hand":  "jkluiopmyhn",
+    "qwerty-leap":        "fjdkslahnoweimbuyvrgtqpcxz",
     "azerty":             "qsdfazerwxcvjklmuiopghtybn",
     "azerty-homerow":     "qsdfjkmgh",
     "azerty-left-hand":   "qsdfazerwxcv",

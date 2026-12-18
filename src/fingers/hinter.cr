@@ -13,14 +13,18 @@ module Fingers
     end
   end
 
+  # A match that can get a hint: where its captured text starts ({line, char}, in `input`) and the text.
+  # With shared hints (reuse_hints) one candidate stands for every match of the same text, placed at the one
+  # closest to the cursor
+  record Candidate, offset : Tuple(Int32, Int32), text : String
+
   class Hinter
     @formatter : Formatter
     @patterns : Array(String)
     @alphabet : Array(String)
     @pattern : Regex | Nil
-    @hints : Array(String) | Nil
-    @n_matches : Int32 | Nil
     @reuse_hints : Bool
+    @cursor : Tuple(Int32, Int32) | Nil
 
     def initialize(
       input : Array(String),
@@ -31,7 +35,8 @@ module Fingers
       alphabet = Fingers.config.alphabet,
       huffman = Huffman.new,
       formatter = ::Fingers::MatchFormatter.new,
-      reuse_hints = false
+      reuse_hints = false,
+      cursor : Tuple(Int32, Int32) | Nil = nil
     )
       @lines = input
       @width = width
@@ -44,6 +49,9 @@ module Fingers
       @patterns = patterns
       @alphabet = alphabet
       @reuse_hints = reuse_hints
+      @cursor = cursor
+      @hint_by_offset = {} of Tuple(Int32, Int32) => String
+      @hint_by_text = {} of String => String
     end
 
     def run
@@ -60,8 +68,8 @@ module Fingers
 
     # private
 
-    private getter :hints,
-      :hints_by_text,
+    private getter :hint_by_offset,
+      :hint_by_text,
       :offsets_by_hint,
       :input,
       :lookup_table,
@@ -94,18 +102,87 @@ module Fingers
       @pattern ||= Regex.new("(#{patterns.join('|')})")
     end
 
-    def hints : Array(String)
-      return @hints.as(Array(String)) if !@hints.nil?
-
-      regenerate_hints!
-
-      @hints.as(Array(String))
-    end
-
+    # Hints like leap's labels: the matches closest to the cursor get the first (shortest) hints, in the
+    # alphabet's order. A match only takes a hint that fits in its text (one that doesn't would overlap the
+    # text after it), so a match too short for the hints left gets none, and uses up none: the hints are
+    # generated again for the matches that got one, until every generated hint is shown
     def regenerate_hints!
-      @hints = huffman.generate_hints(alphabet: alphabet.clone, n: n_matches)
       @target_by_hint.clear
       @target_by_text.clear
+      hint_by_offset.clear
+      hint_by_text.clear
+
+      targets = candidates
+      n = targets.size
+      assigned = [] of Tuple(Candidate, String)
+      5.times do
+        assigned = assign(targets, ordered_hints(n))
+        break if assigned.size == n || assigned.size == 0
+        n = assigned.size
+      end
+
+      assigned.each do |candidate, hint|
+        if reuse_hints
+          hint_by_text[candidate.text] = hint
+        else
+          hint_by_offset[candidate.offset] = hint
+        end
+      end
+    end
+
+    # Greedy, closest first: each candidate takes the first hint left that fits in its text
+    private def assign(targets : Array(Candidate), hints : Array(String)) : Array(Tuple(Candidate, String))
+      left = hints.dup
+      result = [] of Tuple(Candidate, String)
+      targets.each do |candidate|
+        break if left.empty?
+        index = left.index { |hint| hint.size <= candidate.text.size }
+        next unless index
+        result << {candidate, left.delete_at(index)}
+      end
+      result
+    end
+
+    # `n` hints, shortest first, then in the alphabet's order (huffman returns the whole alphabet when
+    # `n` fits in it)
+    private def ordered_hints(n : Int32) : Array(String)
+      return [] of String if n == 0
+      rank = alphabet.each_with_index.to_h
+      hints = huffman.generate_hints(alphabet: alphabet.clone, n: n).first(n)
+      hints.sort do |a, b|
+        cmp = a.size <=> b.size
+        next cmp unless cmp == 0
+        a.chars.map { |c| rank[c.to_s]? || 0 } <=> b.chars.map { |c| rank[c.to_s]? || 0 }
+      end
+    end
+
+    # Every match that can get a hint, sorted by distance from the cursor (by line, then by char; a tie goes
+    # to the one below, like leap). Without a cursor, from the end of the last line
+    private def candidates : Array(Candidate)
+      all = [] of Candidate
+      lines.each_with_index do |line, line_index|
+        line.scan(pattern) do |match|
+          text = captured_text_for_match(match)
+          next if too_short?(text)
+          all << Candidate.new(offset_for_match(match, line_index, text), text)
+        end
+      end
+
+      cursor_line, cursor_char = @cursor || {lines.size - 1, lines.last?.try(&.size) || 0}
+      sorted = all.sort_by do |c|
+        line, char = c.offset
+        {(line - cursor_line).abs, line < cursor_line ? 1 : 0, (char - cursor_char).abs, char}
+      end
+
+      return sorted unless reuse_hints
+
+      seen = Set(String).new
+      sorted.select { |c| seen.add?(c.text) }
+    end
+
+    private def offset_for_match(match, line_index, captured_text) : Tuple(Int32, Int32)
+      relative_capture_offset = relative_capture_offset_for_match(match, captured_text)
+      {line_index, match.begin(0) + (relative_capture_offset ? relative_capture_offset[0] : 0)}
     end
 
     def replace(match, line_index)
@@ -114,22 +191,11 @@ module Fingers
       captured_text = captured_text_for_match(match)
       relative_capture_offset = relative_capture_offset_for_match(match, captured_text)
 
-      absolute_offset = {
-        line_index,
-        match.begin(0) + (relative_capture_offset ? relative_capture_offset[0] : 0)
-      }
+      absolute_offset = offset_for_match(match, line_index, captured_text)
 
-      # Too short for any hint beyond the first 23 or so (and not worth one): left out of n_matches
-      # too, or it would make every other hint longer without showing one itself
-      return text if too_short?(captured_text)
-
-      hint = hint_for_text(captured_text)
-
-      # hint is longer than highlighted text, put it back in hint stack
-      if hint.size > captured_text.size
-        hints.push(hint)
-        return text
-      end
+      # No hint: too short for any (see `candidates`, `assign`)
+      hint = reuse_hints ? hint_by_text[captured_text]? : hint_by_offset[absolute_offset]?
+      return text unless hint
 
       build_target(captured_text, hint, absolute_offset)
 
@@ -145,6 +211,7 @@ module Fingers
       )
     end
 
+    # A single char isn't worth a hint: vim's ~ lines, a status flag
     MIN_MATCH_SIZE = 2
 
     def too_short?(text)
@@ -153,28 +220,6 @@ module Fingers
 
     def captured_text_for_match(match)
       match["match"]? || match[0]
-    end
-
-    def hint_for_text(text)
-      return pop_hint! unless reuse_hints
-
-      target = target_by_text[text]?
-
-      if target.nil?
-        return pop_hint!
-      end
-
-      target.hint
-    end
-
-    def pop_hint! : String
-      hint = hints.pop?
-
-      if hint.nil?
-        raise "Too many matches"
-      end
-
-      hint
     end
 
     def relative_capture_offset_for_match(match, captured_text)
@@ -204,43 +249,6 @@ module Fingers
 
     getter capture_indices : Array(Int32) do
       pattern.name_table.compact_map { |k, v| v == "match" ? k : nil }
-    end
-
-    def n_matches : Int32
-      return @n_matches.as(Int32) if !@n_matches.nil?
-
-      if reuse_hints
-        @n_matches = count_unique_matches
-      else
-        @n_matches = count_matches
-      end
-    end
-
-    def count_unique_matches
-      match_set = Set(String).new
-
-      lines.each do |line|
-        line.scan(pattern) do |match|
-          text = captured_text_for_match(match)
-          match_set.add(text) unless too_short?(text)
-        end
-      end
-
-      @n_matches = match_set.size
-
-      match_set.size
-    end
-
-    def count_matches
-      result = 0
-
-      lines.each do |line|
-        line.scan(pattern) do |match|
-          result += 1 unless too_short?(captured_text_for_match(match))
-        end
-      end
-
-      result
     end
 
     def tab_positions_for(line)

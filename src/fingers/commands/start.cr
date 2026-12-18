@@ -257,7 +257,7 @@ module Fingers::Commands
       return offset if mode == "jump"
 
       line, column = offset
-      rows = tmux.capture_pane(target_pane, join: false, trailing: true).split("\n")
+      rows = physical_rows
 
       row = 0
       pane_contents.each_with_index do |joined, index|
@@ -272,6 +272,38 @@ module Fingers::Commands
       end
 
       {row, column}
+    end
+
+    # The other way around: a physical {row, cell} (the cursor) as {joined line, char}, so hints can go
+    # closest first, like leap's labels. Cells are taken as chars (off by one per wide char before it)
+    private def joined_offset(row : Int32, column : Int32) : Tuple(Int32, Int32)
+      return {row, column} if mode == "jump"
+
+      rows = physical_rows
+      start = 0
+      pane_contents.each_with_index do |joined, index|
+        span = rows_spanned(joined, rows, start)
+        if row < start + span
+          chars = (start...row).sum { |r| rows[r]?.try(&.size) || 0 }
+          return {index, chars + column}
+        end
+        start += span
+      end
+      {pane_contents.size - 1, column}
+    end
+
+    # The pane's physical rows, captured once like pane_contents (-N keeps a wrapped row's trailing spaces)
+    private getter physical_rows : Array(String) do
+      tmux.capture_pane(target_pane, join: false, trailing: true).split("\n")
+    end
+
+    # The cursor as {joined line, char}: the copy mode cursor in copy mode (its row counts from the top of
+    # the view, as the capture does). Nil if tmux doesn't answer: hints then go from the bottom
+    private def hint_cursor : Tuple(Int32, Int32) | Nil
+      format = "\#{?pane_in_mode,\#{copy_cursor_y} \#{copy_cursor_x},\#{cursor_y} \#{cursor_x}}"
+      values = `tmux display-message -p -t #{target_pane.pane_id} '#{format}'`.split.map(&.to_i?)
+      return nil unless values.size == 2 && values.all?
+      joined_offset(values[0].not_nil!, values[1].not_nil!)
     end
 
     # Physical rows (from `start`) a joined line takes up: until their chars add up to it, at least one
@@ -342,6 +374,7 @@ module Fingers::Commands
         state: state,
         output: pane_printer,
         reuse_hints: mode != "jump" && !jump_action?,
+        cursor: hint_cursor,
       )
     end
 

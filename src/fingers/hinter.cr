@@ -119,6 +119,10 @@ module Fingers
         match.begin(0) + (relative_capture_offset ? relative_capture_offset[0] : 0)
       }
 
+      # Too short for any hint beyond the first 23 or so (and not worth one): left out of n_matches
+      # too, or it would make every other hint longer without showing one itself
+      return text if too_short?(captured_text)
+
       hint = hint_for_text(captured_text)
 
       # hint is longer than highlighted text, put it back in hint stack
@@ -139,6 +143,12 @@ module Fingers
         selected: state.selected_hints.includes?(hint),
         offset: relative_capture_offset
       )
+    end
+
+    MIN_MATCH_SIZE = 2
+
+    def too_short?(text)
+      text.size < MIN_MATCH_SIZE
     end
 
     def captured_text_for_match(match)
@@ -211,7 +221,8 @@ module Fingers
 
       lines.each do |line|
         line.scan(pattern) do |match|
-          match_set.add(captured_text_for_match(match))
+          text = captured_text_for_match(match)
+          match_set.add(text) unless too_short?(text)
         end
       end
 
@@ -225,7 +236,7 @@ module Fingers
 
       lines.each do |line|
         line.scan(pattern) do |match|
-          result += 1
+          result += 1 unless too_short?(captured_text_for_match(match))
         end
       end
 
